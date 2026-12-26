@@ -1,0 +1,15 @@
+# Python virtual environment & bytecode
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Local telemetry database (privacy-first, never commit)
+ergopulse.db
+ergopulse.db-wal
+ergopulse.db-shm
+
+# macOS & environment
+.DS_Store
+.env
+.env.*
