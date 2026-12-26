@@ -1,6 +1,6 @@
 # ErgoPulse — Project Implementation Plan
 
-> **Status:** Phase 0 in progress  
+> **Status:** Phase 1 complete — ready for Phase 2 (`store.py`)  
 > **Primary Dev Device:** MacBook Neo (Apple A18 Pro, 8 GB RAM, macOS 26.6.2)  
 > **Target Platforms:** Cross-platform (macOS, Windows, Linux) + planned deployment  
 > **Repository:** https://github.com/Jyo-08/ErgoPulse
@@ -51,7 +51,7 @@ ErgoPulse is a lightweight, 100% local, cross-platform desk-ergonomics assistant
 - Verified `hand_landmarker.task` (`7,819,105` bytes) is present in the project folder and pushed to GitHub.
 - Created `requirements.txt` with pinned core versions (`opencv-python==5.1.0.95`, `mediapipe==1.5.0`, `numpy==2.5.5`).
 - Verified `osascript` test notification command succeeded (check **System Settings → Notifications** if the banner was hidden by Focus/Do Not Disturb).
-- Triggered the macOS Camera permission request (`status 0 → requesting...`) — grant Camera access in the macOS prompt or **System Settings → Privacy & Security → Camera** so OpenCV can capture live frames.
+- Camera permission is now granted (`cam_opened: True`; warm-up read handling will be added in Phase 3's capture loop).
 - One helpful note discovered during testing: `mediapipe 1.5.0` loads `matplotlib 3.11.2` internally, which can cause a one-time delay on the very first launch while it builds a font cache. Setting a writable cache folder keeps startup predictable.
 
 **Done when:** `requirements.txt` exists, a quick webcam frame opens in memory, and a test notification appears on screen.
@@ -59,7 +59,8 @@ ErgoPulse is a lightweight, 100% local, cross-platform desk-ergonomics assistant
 ---
 
 ### Phase 1: Posture & Strain Math (`geometry.py`)
-**Estimated time:** 1.5–2.5 hours solo | 30–45 minutes with AI assistance
+**Status:** Complete & verified  
+**Estimated time:** Done
 
 **Goal:** Turn raw 3D hand positions into trustworthy, jitter-free ergonomic scores.
 
