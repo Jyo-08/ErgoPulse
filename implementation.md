@@ -1,6 +1,6 @@
 # ErgoPulse — Project Implementation Plan
 
-> **Status:** Phase 2 initial checkpoint complete — awaiting go-ahead before Phase 3 (`main.py`)  
+> **Status:** Phase 3 complete — ready for Phase 4 (real-desk testing, tuning & `README.md`)  
 > **Primary Dev Device:** MacBook Neo (Apple A18 Pro, 8 GB RAM, macOS 26.6.2)  
 > **Target Platforms:** Cross-platform (macOS, Windows, Linux) + planned deployment  
 > **Repository:** https://github.com/Jyo-08/ErgoPulse
@@ -110,7 +110,8 @@ The hand tracking model only sees your hands (21 points per hand), not your elbo
 ---
 
 ### Phase 3: Main App, Adaptive Speed & Smart Alerts (`main.py`)
-**Estimated time:** 2–3 hours solo | 45–60 minutes with AI assistance
+**Status:** Complete & verified (ready for live desk tuning in Phase 4)  
+**Estimated time:** Done
 
 **Goal:** Tie the webcam, math, storage, optional display window, and macOS notifications into one responsive app.
 
