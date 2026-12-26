@@ -1,6 +1,6 @@
 # ErgoPulse — Project Implementation Plan
 
-> **Status:** Phase 1 complete — ready for Phase 2 (`store.py`)  
+> **Status:** Phase 2 initial checkpoint complete — awaiting go-ahead before Phase 3 (`main.py`)  
 > **Primary Dev Device:** MacBook Neo (Apple A18 Pro, 8 GB RAM, macOS 26.6.2)  
 > **Target Platforms:** Cross-platform (macOS, Windows, Linux) + planned deployment  
 > **Repository:** https://github.com/Jyo-08/ErgoPulse
@@ -89,7 +89,8 @@ The hand tracking model only sees your hands (21 points per hand), not your elbo
 ---
 
 ### Phase 2: Local History & Calibration Storage (`store.py`)
-**Estimated time:** 45–60 minutes solo | 20–30 minutes with AI assistance
+**Status:** Initial checkpoint complete & verified (ready to wire into Phase 3 `main.py`)  
+**Estimated time:** Core done (remaining: live integration in Phase 3)
 
 **Goal:** Save calibrations and lightweight usage history locally in `ergopulse.db` without slowing down your Mac or filling up disk space.
 
