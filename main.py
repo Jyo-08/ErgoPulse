@@ -46,7 +46,33 @@ from geometry import (  # noqa: E402
 )
 from store import DEFAULT_DB_PATH, ErgoStore  # noqa: E402
 
-DEFAULT_MODEL_PATH = Path(__file__).resolve().parent / "hand_landmarker.task"
+def _resolve_default_model_path() -> Path:
+    """Locate hand_landmarker.task in source checkout or PyInstaller bundle."""
+    bundle_dir = getattr(sys, "_MEIPASS", None)
+    if bundle_dir:
+        candidate = Path(bundle_dir) / "hand_landmarker.task"
+        if candidate.is_file():
+            return candidate
+    return Path(__file__).resolve().parent / "hand_landmarker.task"
+
+
+def _resolve_default_db_path() -> Path:
+    """Use project directory in dev mode and OS user-data directory when frozen."""
+    if not getattr(sys, "frozen", False):
+        return DEFAULT_DB_PATH
+    system_name = platform.system()
+    if system_name == "Darwin":
+        base = Path.home() / "Library" / "Application Support" / "ErgoPulse"
+    elif system_name == "Windows":
+        appdata = os.environ.get("APPDATA")
+        base = (Path(appdata) if appdata else Path.home() / "AppData" / "Roaming") / "ErgoPulse"
+    else:
+        xdg = os.environ.get("XDG_DATA_HOME")
+        base = (Path(xdg) if xdg else Path.home() / ".local" / "share") / "ergopulse"
+    return base / "ergopulse.db"
+
+
+DEFAULT_MODEL_PATH = _resolve_default_model_path()
 MODEL_DOWNLOAD_URL = (
     "https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
     "hand_landmarker/float16/latest/hand_landmarker.task"
@@ -650,7 +676,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description="ErgoPulse — local real-time desk ergonomics & wrist strain monitor"
     )
     parser.add_argument("--model", type=Path, default=DEFAULT_MODEL_PATH, help="Path to hand_landmarker.task")
-    parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH, help="Path to SQLite telemetry DB")
+    parser.add_argument("--db", type=Path, default=_resolve_default_db_path(), help="Path to SQLite telemetry DB")
     parser.add_argument("--camera-index", type=int, default=0, help="Webcam device index (default: 0)")
     parser.add_argument("--sustained-sec", type=float, default=45.0, help="Effective strain seconds before alert")
     parser.add_argument("--cooldown-sec", type=float, default=300.0, help="Seconds between repeated alerts")

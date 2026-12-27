@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ErgoPulse — Local Desk Ergonomics Monitor</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot" id="brandDot"></span>
+        <div>
+          <h1>ErgoPulse</h1>
+          <span>Real-time wrist &amp; hand ergonomics monitor</span>
+        </div>
+      </div>
+      <div class="privacy-badge">100% On-Device &middot; Zero Frames Uploaded</div>
+    </header>
+
+    <main class="grid">
+      <section class="card viewport-card">
+        <div class="stage" id="stageEl">
+          <video id="videoEl" autoplay playsinline muted></video>
+          <canvas id="canvasEl" width="640" height="480"></canvas>
+          <div class="stage-overlay" id="overlayEl">
+            <h2 style="margin:0;font-size:1.15rem;">Ready to monitor your posture</h2>
+            <p>
+              ErgoPulse runs MediaPipe HandLandmarker right in your browser.
+              No video leaves your device. Click Start to enable your webcam.
+            </p>
+            <button id="startBtn" class="primary">Start Camera &amp; Tracking</button>
+            <p id="overlayStatus" style="font-size:0.78rem;"></p>
+          </div>
+        </div>
+
+        <div class="status-row">
+          <span class="pill" id="statePill">IDLE</span>
+          <span class="pill" id="fpsPill">IDLE_AWAY (1.5 FPS)</span>
+        </div>
+
+        <div class="controls">
+          <button id="calibBtn" class="primary" disabled>Calibrate (C)</button>
+          <button id="pauseBtn" disabled>Pause (P)</button>
+          <button id="hideBtn" disabled>Hide Preview (H)</button>
+          <button id="testAlertBtn">Test Alert (T)</button>
+          <button id="stopBtn" class="danger" disabled>Stop</button>
+          <button id="resetCalibBtn">Reset Baseline</button>
+        </div>
+        <p class="hint-line">
+          Tip: Press <strong>C</strong>, settle your hands comfortably during the 2s countdown, and hold still for 1.5s.
+        </p>
+      </section>
+
+      <aside class="panel-stack">
+        <section class="card">
+          <h2 class="section-title">Sustained Alert Timer</h2>
+          <div class="timer-meta">
+            <span id="timerLabel">0.0s / 45s load</span>
+            <span id="calibStatus">No baseline saved</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" id="timerFill"></div>
+          </div>
+          <p class="hint-line" style="margin:8px 0 0;">
+            Notification fires only when this timer fills—brief reaches and off-desk palm flips are ignored.
+          </p>
+        </section>
+
+        <section class="card">
+          <h2 class="section-title">Live Hand Readings</h2>
+          <div id="handsContainer">
+            <div class="hand-card">
+              <div class="hand-issue" style="color:var(--muted);">Start camera and calibrate to view live readings.</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="section-title">Alert Settings</h2>
+          <div class="settings-row">
+            <label class="field">
+              Sustained strain (sec)
+              <input id="sustainedInput" type="number" min="5" max="300" value="45" />
+            </label>
+            <label class="field">
+              Cooldown (sec)
+              <input id="cooldownInput" type="number" min="10" max="1800" value="300" />
+            </label>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="section-title">Recent Alerts (Stored Locally)</h2>
+          <ul class="alert-list" id="alertList">
+            <li class="empty">No alerts yet.</li>
+          </ul>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <div class="toast hidden" id="toastEl">
+    <strong id="toastTitle">ErgoPulse</strong>
+    <span id="toastBody"></span>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

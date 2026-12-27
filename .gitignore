@@ -3,6 +3,9 @@
 __pycache__/
 *.py[cod]
 *$py.class
+*.egg-info/
+build/
+dist/
 
 # Local telemetry database (privacy-first, never commit)
 ergopulse.db
