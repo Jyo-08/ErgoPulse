@@ -355,6 +355,8 @@ class ErgoStore:
         side = normalize_handedness(hand_side)
         ts = ts_utc or utc_now_iso()
         with self._lock:
+            if self._closed:
+                return -1
             cursor = self._conn.execute(
                 """
                 INSERT INTO alerts (

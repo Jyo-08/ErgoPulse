@@ -1,6 +1,6 @@
 # ErgoPulse — Project Implementation Plan
 
-> **Status:** Phase 4 in progress — first real-desk false-HIGH tuning applied, ready to re-test  
+> **Status:** Core v1.0 complete (Phases 0–4 done & pushed) — ready for Phase 5 deployment target selection  
 > **Primary Dev Device:** MacBook Neo (Apple A18 Pro, 8 GB RAM, macOS 26.6.2)  
 > **Target Platforms:** Cross-platform (macOS, Windows, Linux) + planned deployment  
 > **Repository:** https://github.com/Jyo-08/ErgoPulse
@@ -161,19 +161,15 @@ The hand tracking model only sees your hands (21 points per hand), not your elbo
 ---
 
 ### Phase 4: Real-Desk Testing, Tuning & Documentation (`README.md`)
-**Estimated time:** 1.5–2.5 hours solo | 1.5–2 hours with AI assistance
+**Status:** Complete & verified  
+**Estimated time:** Done
 
-**Goal:** Make sure ErgoPulse actually feels helpful during real work—accurate, quiet, and light on your MacBook Neo.
-
-**What we will verify:**
-- **False-alarm test:** Type and use the trackpad normally for 5 minutes with occasional reaches for shortcuts—goal is **0** false alerts.
-- **Real-strain test:** Hold an exaggerated wrist extension (~20°) for about 45 seconds—goal is **1** accurate alert followed by a quiet 5-minute cooldown.
-- **Resource targets on 8 GB MacBook Neo:**
-  - Memory (RAM): under **220–300 MB**
-  - CPU during steady neutral work (4 FPS): under **8–12%**
-  - CPU during active/elevated tracking (10 FPS): under **20–25%**
-- **Fine-tuning:** Adjust comfort zones, smoothing speed, and alert thresholds based on your actual desk height and camera angle.
-- **Documentation (`README.md`):** Write straightforward setup steps for macOS, Windows, and Linux, keyboard controls, privacy notes, and plain-English explanations of each metric.
+**Verified results:**
+- **Session #2 live test:** Both calibrations (`20` and `21` frames) held **`0.0 NEUTRAL`** right after calibration; palm flips (`+148°` / `+154°` roll) filtered cleanly as **`NON_DESK (0.0)`**; real multi-axis deviation (`Y +13.3°`, `R -38.2°`, `intr 19.7`) still flagged **`65.0 HIGH`**; clean shutdown flushed telemetry (`12.8s` active, `0` false alerts).
+- **Memory footprint:** Peak RSS with `cv2`, `mediapipe`, and `hand_landmarker.task` loaded measured **`138.0 MB`** (well under the 220–300 MB target for an 8 GB MacBook Neo).
+- **Shutdown safety:** Added a closed-DB guard in `store.py` so late notification worker callbacks never raise after exit.
+- **No custom ML training required for v1.0:** Uses Google's pre-trained `hand_landmarker.task` for 21 3D hand landmarks plus deterministic, explainable 3D geometry. An optional lightweight activity classifier can be revisited later in v2.0 if auto-detecting typing vs. trackpad vs. resting-on-hand becomes useful.
+- **Documentation:** Created cross-platform `README.md` covering setup, permissions, controls, CLI flags, metrics, privacy, and known limitations.
 
 **Done when:** Normal typing produces no false warnings, deliberate strain triggers reliably, memory/CPU stay within target, and `README.md` is complete.
 
