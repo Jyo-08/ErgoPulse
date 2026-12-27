@@ -44,14 +44,23 @@ DEFAULT_THRESHOLDS = {
     "pitch_flex": (12.0, 35.0, 0.75),  # Palmar bend downward (flexion)
     "yaw_ulnar": (8.0, 22.0, 1.00),    # Pinky-side drift (ulnar)
     "yaw_radial": (10.0, 25.0, 0.75),  # Thumb-side drift (radial)
-    "roll": (12.0, 35.0, 0.65),        # Axial twist
+    # Roll relies on single-webcam Z depth across the narrow knuckle span, so it is
+    # weighted conservatively so noisy twist estimates alone cannot trigger HIGH strain.
+    "roll": (16.0, 42.0, 0.35),        # Axial twist
     "claw": (12.0, 35.0, 0.60),        # Finger MCP hover/curl delta
     "thumb": (12.0, 35.0, 0.50),       # Thumb abduction/reach delta
 }
 
+# Angles beyond physically plausible typing posture indicate a non-desk hand pose
+# (e.g., palm flipped toward camera, waving, or resting vertically).
+MAX_DESK_PITCH_DEG = 65.0
+MAX_DESK_YAW_DEG = 55.0
+MAX_DESK_ROLL_DEG = 65.0
+
 STATE_NEUTRAL = "NEUTRAL"
 STATE_MILD = "MILD"
 STATE_HIGH = "HIGH"
+STATE_NON_DESK = "NON_DESK"
 
 MILD_SCORE_THRESHOLD = 42.0
 HIGH_SCORE_THRESHOLD = 65.0
@@ -196,6 +205,13 @@ class HandBaseline:
         )
 
 
+def _rotation_distance_deg(r1: np.ndarray, r2: np.ndarray) -> float:
+    """Geodesic angle (degrees) between two proper 3x3 rotation matrices."""
+    trace = float(np.trace(r1.T @ r2))
+    cos_theta = float(np.clip((trace - 1.0) * 0.5, -1.0, 1.0))
+    return math.degrees(math.acos(cos_theta))
+
+
 class CalibrationAccumulator:
     """Averages multiple calm frames into a jitter-free SO(3) hand baseline."""
 
@@ -222,21 +238,45 @@ class CalibrationAccumulator:
         self._intrinsics.append(intrinsic)
         return True
 
+    def angular_spread_deg(self) -> float:
+        """90th-percentile geodesic deviation (degrees) of samples from the mean basis."""
+        if len(self._bases) < 2:
+            return 0.0
+        mean_basis = project_to_so3(np.mean(np.stack(self._bases, axis=0), axis=0))
+        dists = [_rotation_distance_deg(mean_basis, b) for b in self._bases]
+        return float(np.percentile(dists, 90))
+
+    def is_stable(self, max_spread_deg: float = 14.0) -> bool:
+        return self.angular_spread_deg() <= max_spread_deg
+
     def finalize(self) -> HandBaseline:
         if not self._bases:
             raise ValueError(f"No valid calibration samples collected for {self.hand_side} hand")
-        mean_matrix = np.mean(np.stack(self._bases, axis=0), axis=0)
+
+        # Trim obvious outlier frames when enough samples were captured
+        bases = self._bases
+        intrinsics = self._intrinsics
+        if len(bases) >= 6:
+            initial_mean = project_to_so3(np.mean(np.stack(bases, axis=0), axis=0))
+            dists = np.array([_rotation_distance_deg(initial_mean, b) for b in bases])
+            cutoff = max(float(np.median(dists)) * 2.0, 6.0)
+            kept = [i for i, d in enumerate(dists) if d <= cutoff]
+            if len(kept) >= 4:
+                bases = [bases[i] for i in kept]
+                intrinsics = [intrinsics[i] for i in kept]
+
+        mean_matrix = np.mean(np.stack(bases, axis=0), axis=0)
         basis = project_to_so3(mean_matrix)
-        keys = self._intrinsics[0].keys()
+        keys = intrinsics[0].keys()
         mean_intrinsic = {
-            key: float(np.mean([sample[key] for sample in self._intrinsics]))
+            key: float(np.mean([sample[key] for sample in intrinsics]))
             for key in keys
         }
         return HandBaseline(
             hand_side=self.hand_side,
             basis=basis,
             intrinsic=mean_intrinsic,
-            sample_count=self.count,
+            sample_count=len(bases),
         )
 
 
@@ -351,6 +391,14 @@ def compute_strain_score(
     thresholds: Mapping[str, tuple[float, float, float]] = DEFAULT_THRESHOLDS,
 ) -> tuple[float, float, str, str]:
     """Map smoothed deviation angles to (intrinsic_score, composite_score, state, dominant_issue)."""
+    # Guard against non-desk hand flips / extreme single-webcam depth errors
+    if (
+        abs(roll_deg) > MAX_DESK_ROLL_DEG
+        or abs(pitch_deg) > MAX_DESK_PITCH_DEG
+        or abs(yaw_deg) > MAX_DESK_YAW_DEG
+    ):
+        return 0.0, 0.0, STATE_NON_DESK, "Off-desk hand pose"
+
     components: list[tuple[float, str]] = []
 
     if pitch_deg >= 0.0:

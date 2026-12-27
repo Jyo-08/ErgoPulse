@@ -39,6 +39,7 @@ from geometry import (  # noqa: E402
     MILD_SCORE_THRESHOLD,
     STATE_HIGH,
     STATE_MILD,
+    STATE_NON_DESK,
     StrainMetrics,
     landmarks_to_array,
     normalize_handedness,
@@ -289,7 +290,18 @@ class SustainedStrainEngine:
             self.state = "COOLDOWN" if in_cooldown else "AWAY"
             return None
 
-        worst = max(hand_metrics, key=lambda m: m.composite_score)
+        active_metrics = [m for m in hand_metrics if m.state != STATE_NON_DESK]
+        if not active_metrics:
+            # Hands are visible but flipped/raised outside plausible desk posture;
+            # decay gently instead of spiking into false HIGH strain.
+            self.strain_load_sec = max(0.0, self.strain_load_sec - dt * self.neutral_recovery_rate)
+            if self.strain_load_sec == 0.0:
+                self._peak_score = 0.0
+                self._dominant_issue = "Neutral"
+            self.state = "COOLDOWN" if in_cooldown else "OFF_POSE"
+            return None
+
+        worst = max(active_metrics, key=lambda m: m.composite_score)
 
         if worst.composite_score >= self.high_threshold:
             self.strain_load_sec += dt * 1.5
@@ -440,13 +452,29 @@ def _state_color(state: str) -> tuple[int, int, int]:
         return (60, 70, 235)      # red
     if state in (STATE_MILD, "ELEVATED"):
         return (40, 175, 245)     # amber
-    if state in ("CALIBRATING",):
+    if state in ("CALIBRATING", "COUNTDOWN"):
         return (235, 190, 50)     # cyan-yellow
-    if state in ("PAUSED", "UNCALIBRATED", "AWAY"):
-        return (170, 170, 170)    # muted gray
+    if state in ("PAUSED", "UNCALIBRATED", "AWAY", "OFF_POSE", STATE_NON_DESK):
+        return (170, 175, 185)    # muted gray-blue
     if state == "COOLDOWN":
         return (190, 120, 220)    # soft violet
     return (80, 205, 95)          # green
+
+
+def _header_label(state: str) -> str:
+    labels = {
+        "NEUTRAL": "POSTURE: OK",
+        "ELEVATED": "POSTURE: MILD STRAIN",
+        "HIGH_STRAIN": "POSTURE: HIGH STRAIN",
+        "OFF_POSE": "OFF-DESK POSE (IGNORED)",
+        "AWAY": "HANDS AWAY",
+        "PAUSED": "PAUSED",
+        "UNCALIBRATED": "UNCALIBRATED",
+        "COOLDOWN": "ALERT COOLDOWN",
+        "COUNTDOWN": "CALIBRATION COUNTDOWN",
+        "CALIBRATING": "CALIBRATING — HOLD STILL",
+    }
+    return labels.get(state, state)
 
 
 def _draw_hud(
@@ -457,6 +485,7 @@ def _draw_hud(
     fps_tier: str,
     target_fps: float,
     mirror: bool,
+    countdown_remaining: float | None,
     calibrating_remaining: float | None,
     banner: str | None,
 ) -> np.ndarray:
@@ -478,18 +507,23 @@ def _draw_hud(
 
     # Top dark status bar
     overlay = canvas.copy()
-    cv2.rectangle(overlay, (0, 0), (w, 92), (18, 20, 24), -1)
+    cv2.rectangle(overlay, (0, 0), (w, 108), (18, 20, 24), -1)
     cv2.rectangle(overlay, (0, h - 34), (w, h), (18, 20, 24), -1)
     cv2.addWeighted(overlay, 0.72, canvas, 0.28, 0, canvas)
 
-    status_label = "CALIBRATING" if calibrating_remaining is not None else engine.state
-    color = _state_color(status_label)
+    if countdown_remaining is not None:
+        status_key = "COUNTDOWN"
+    elif calibrating_remaining is not None:
+        status_key = "CALIBRATING"
+    else:
+        status_key = engine.state
+    color = _state_color(status_key)
     cv2.putText(
         canvas,
-        f"ErgoPulse | {status_label}",
-        (14, 26),
+        f"ErgoPulse | {_header_label(status_key)}",
+        (14, 24),
         cv2.FONT_HERSHEY_SIMPLEX,
-        0.65,
+        0.58,
         color,
         2,
         cv2.LINE_AA,
@@ -497,63 +531,88 @@ def _draw_hud(
     cv2.putText(
         canvas,
         f"{fps_tier} ({target_fps:.1f} FPS)",
-        (w - 255, 26),
+        (w - 235, 24),
         cv2.FONT_HERSHEY_SIMPLEX,
-        0.48,
+        0.44,
         (210, 215, 225),
         1,
         cv2.LINE_AA,
     )
 
-    if calibrating_remaining is not None:
+    if countdown_remaining is not None:
         cv2.putText(
             canvas,
-            f"Hold relaxed neutral hands... {calibrating_remaining:.1f}s left",
-            (14, 54),
+            f"Rest hands flat on keyboard/desk... {countdown_remaining:.1f}s",
+            (14, 52),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.52,
+            0.50,
+            (235, 210, 80),
+            1,
+            cv2.LINE_AA,
+        )
+    elif calibrating_remaining is not None:
+        cv2.putText(
+            canvas,
+            f"Hold completely still — recording baseline... {calibrating_remaining:.1f}s",
+            (14, 52),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.49,
             (235, 210, 80),
             1,
             cv2.LINE_AA,
         )
     elif not metrics_list:
         msg = (
-            "Press C while resting in neutral pose to calibrate."
+            "Rest hands comfortably & press C to calibrate."
             if engine.state == "UNCALIBRATED"
             else "No calibrated hands in frame."
         )
         cv2.putText(
             canvas,
             msg,
-            (14, 54),
+            (14, 52),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.50,
+            0.48,
             (215, 215, 215),
             1,
             cv2.LINE_AA,
         )
     else:
-        y_pos = 50
+        y_pos = 48
         for m in metrics_list[:2]:
-            line = (
-                f"{m.hand_side[0]}: {m.composite_score:4.0f} "
-                f"P{m.pitch_deg:+4.0f} Y{m.yaw_deg:+4.0f} R{m.roll_deg:+4.0f}  "
-                f"{m.dominant_issue}"
-            )
+            if m.state == STATE_NON_DESK:
+                line = f"{m.hand_side}: off-desk pose ignored (P{m.pitch_deg:+.0f} Y{m.yaw_deg:+.0f} R{m.roll_deg:+.0f})"
+            else:
+                line = (
+                    f"{m.hand_side[0]}: {m.composite_score:4.0f} "
+                    f"P{m.pitch_deg:+4.0f} Y{m.yaw_deg:+4.0f} R{m.roll_deg:+4.0f}  "
+                    f"{m.dominant_issue}"
+                )
             cv2.putText(
                 canvas,
                 line,
                 (14, y_pos),
                 cv2.FONT_HERSHEY_SIMPLEX,
-                0.48,
+                0.46,
                 _state_color(m.state),
                 1,
                 cv2.LINE_AA,
             )
-            y_pos += 20
+            y_pos += 18
 
-    # Sustained strain load bar
-    bar_x, bar_y, bar_w, bar_h = 14, 78, w - 28, 8
+    # Sustained alert timer label + bar (clearly separated from live posture state)
+    bar_x, bar_y, bar_w, bar_h = 14, 94, w - 28, 7
+    cv2.putText(
+        canvas,
+        f"Alert timer: {engine.strain_load_sec:.1f}s / {engine.sustained_sec:.0f}s "
+        "(notification fires only when full)",
+        (14, 88),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.40,
+        (195, 200, 212),
+        1,
+        cv2.LINE_AA,
+    )
     ratio = min(1.0, engine.strain_load_sec / engine.sustained_sec)
     cv2.rectangle(canvas, (bar_x, bar_y), (bar_x + bar_w, bar_y + bar_h), (65, 70, 80), -1)
     fill_w = int(bar_w * ratio)
@@ -595,7 +654,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--camera-index", type=int, default=0, help="Webcam device index (default: 0)")
     parser.add_argument("--sustained-sec", type=float, default=45.0, help="Effective strain seconds before alert")
     parser.add_argument("--cooldown-sec", type=float, default=300.0, help="Seconds between repeated alerts")
+    parser.add_argument("--calibrate-countdown-sec", type=float, default=2.0, help="Countdown before recording neutral pose")
     parser.add_argument("--calibrate-sec", type=float, default=1.5, help="Calibration capture duration in seconds")
+    parser.add_argument("--calibrate-max-spread", type=float, default=14.0, help="Max allowed hand motion (deg) during calibration")
     parser.add_argument("--headless", action="store_true", help="Start without OpenCV preview window")
     parser.add_argument("--no-mirror", action="store_true", help="Disable horizontal mirror in HUD preview")
     parser.add_argument("--test-alert", action="store_true", help="Send a test OS notification and exit")
@@ -664,6 +725,7 @@ def run_app(args: argparse.Namespace) -> int:
     landmarker: mp_vision.HandLandmarker | None = None
     show_hud = not args.headless
     paused = False
+    countdown_until: float | None = None
     calibrating_until: float | None = None
     calib_accumulators: dict[str, CalibrationAccumulator] = {}
 
@@ -707,6 +769,18 @@ def run_app(args: argparse.Namespace) -> int:
             metrics_list: list[StrainMetrics] = []
             hands_present = bool(detection_result.hand_world_landmarks)
 
+            countdown_remaining: float | None = None
+            if countdown_until is not None:
+                countdown_remaining = max(0.0, countdown_until - loop_start)
+                if countdown_remaining <= 0.0:
+                    countdown_until = None
+                    countdown_remaining = None
+                    calib_accumulators.clear()
+                    calibrating_until = loop_start + max(0.5, float(args.calibrate_sec))
+                    print(f"[ErgoPulse] Recording neutral pose for {args.calibrate_sec:.1f}s — hold still.")
+
+            in_calib_flow = countdown_until is not None or calibrating_until is not None
+
             if hands_present:
                 for idx, world_lms in enumerate(detection_result.hand_world_landmarks):
                     raw_side = (
@@ -726,7 +800,7 @@ def run_app(args: argparse.Namespace) -> int:
                             side, CalibrationAccumulator(side, target_samples=18)
                         )
                         acc.add_sample(pts)
-                    elif not paused:
+                    elif countdown_until is None and not paused:
                         metrics = analyzer.analyze(pts, side, loop_start)
                         if metrics is not None:
                             metrics_list.append(metrics)
@@ -736,8 +810,14 @@ def run_app(args: argparse.Namespace) -> int:
                 calibrating_remaining = max(0.0, calibrating_until - loop_start)
                 if calibrating_remaining <= 0.0:
                     saved_sides: list[str] = []
+                    rejected_sides: list[str] = []
                     for side, acc in calib_accumulators.items():
-                        if acc.count >= 5:
+                        if acc.count < 5:
+                            rejected_sides.append(f"{side} (too few frames)")
+                        elif not acc.is_stable(args.calibrate_max_spread):
+                            spread = acc.angular_spread_deg()
+                            rejected_sides.append(f"{side} (moved {spread:.0f}° — hold still)")
+                        else:
                             baseline = acc.finalize()
                             analyzer.set_baseline(baseline)
                             store.save_calibration(baseline)
@@ -747,21 +827,27 @@ def run_app(args: argparse.Namespace) -> int:
                     engine.reset()
                     if saved_sides:
                         msg = "Calibrated " + ", ".join(saved_sides)
+                        if rejected_sides:
+                            msg += " | Skipped: " + ", ".join(rejected_sides)
                         print(f"[ErgoPulse] {msg}")
                         notifier.notify_async("ErgoPulse", msg)
+                    elif rejected_sides:
+                        msg = "Calibration rejected: " + ", ".join(rejected_sides) + ". Press C to retry."
+                        print(f"[ErgoPulse] {msg}")
+                        notifier.notify_async("ErgoPulse — Retry Calibration", msg)
                     else:
                         print("[ErgoPulse] Calibration had too few hand frames; try again with hands visible.")
 
-            max_score = max((m.composite_score for m in metrics_list), default=0.0)
+            max_score = max((m.composite_score for m in metrics_list if m.state != STATE_NON_DESK), default=0.0)
             fps_tier, target_fps = fps_scheduler.select_tier(
                 now_mono=loop_start,
                 hands_present=hands_present,
                 max_score=max_score,
-                calibrating=calibrating_until is not None,
+                calibrating=in_calib_flow,
                 paused=paused,
             )
 
-            if not paused and calibrating_until is None and metrics_list:
+            if not paused and not in_calib_flow and metrics_list:
                 active_seconds += dt_sec
                 for m in metrics_list:
                     store.record_snapshot(m, fps_tier, mono_sec=loop_start)
@@ -770,7 +856,7 @@ def run_app(args: argparse.Namespace) -> int:
                 hand_metrics=metrics_list,
                 dt_sec=dt_sec,
                 now_mono=loop_start,
-                paused=paused or calibrating_until is not None,
+                paused=paused or in_calib_flow,
                 calibrated=analyzer.has_any_baseline(),
             )
             if alert_event is not None:
@@ -797,6 +883,7 @@ def run_app(args: argparse.Namespace) -> int:
                     fps_tier=fps_tier,
                     target_fps=target_fps,
                     mirror=not args.no_mirror,
+                    countdown_remaining=countdown_remaining,
                     calibrating_remaining=calibrating_remaining,
                     banner=notifier.current_banner(loop_start),
                 )
@@ -806,8 +893,12 @@ def run_app(args: argparse.Namespace) -> int:
                     stop_requested = True
                 elif key in (ord("c"), ord("C")):
                     calib_accumulators.clear()
-                    calibrating_until = time.monotonic() + max(0.5, float(args.calibrate_sec))
-                    print(f"[ErgoPulse] Calibrating for {args.calibrate_sec:.1f}s — hold relaxed neutral pose.")
+                    calibrating_until = None
+                    countdown_until = time.monotonic() + max(0.0, float(args.calibrate_countdown_sec))
+                    print(
+                        f"[ErgoPulse] Calibration countdown: {args.calibrate_countdown_sec:.1f}s — "
+                        "rest hands neutrally on keyboard/desk and hold still."
+                    )
                 elif key in (ord("p"), ord("P")):
                     paused = not paused
                     print(f"[ErgoPulse] {'Paused' if paused else 'Resumed'}.")
